@@ -1,0 +1,14 @@
+{
+  "name": "denver-health-leader-navigator",
+  "version": "1.0.0",
+  "description": "AI-powered employee relations guidance for Denver Health leaders",
+  "scripts": {
+    "dev": "vercel dev",
+    "build": "echo 'No build needed'",
+    "start": "vercel dev"
+  },
+  "dependencies": {},
+  "engines": {
+    "node": ">=18"
+  }
+}

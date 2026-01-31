@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Denver Health Leader Navigator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏥</text></svg>">
+    <style>
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-4px); }
+        }
+        .animate-bounce-dot { animation: bounce 0.6s infinite; }
+        .prose h3 { font-size: 1.1rem; font-weight: 700; margin-top: 1rem; margin-bottom: 0.5rem; color: #0369a1; }
+        .prose h4 { font-size: 1rem; font-weight: 600; margin-top: 0.75rem; margin-bottom: 0.25rem; color: #0284c7; }
+        .prose ul { list-style-type: disc; padding-left: 1.25rem; margin: 0.5rem 0; }
+        .prose li { margin-bottom: 0.25rem; }
+        .prose blockquote { border-left: 4px solid #7dd3fc; padding-left: 0.75rem; margin: 0.5rem 0; background: #f0f9ff; font-style: italic; }
+    </style>
+</head>
+<body class="bg-slate-50">
+    <div id="root"></div>
+    <script type="text/babel">
+const QUICK_TOPICS = [
+    { id: 'coaching', label: '💬 Coaching', prompt: 'How do I have a coaching conversation with an employee about their performance? Walk me through the 4 Cs model with a script I can use.' },
+    { id: 'abp', label: '📋 ABP Process', prompt: 'When should I use ABP vs coaching? Explain the ABP levels and when each is appropriate.' },
+    { id: 'pip', label: '📈 PIP', prompt: 'When is a PIP appropriate vs ABP? How do I set one up with SMART goals?' },
+    { id: 'admin-leave', label: '⏸️ Admin Leave', prompt: 'I need to place an employee on administrative leave for an investigation. Give me scripts for that conversation and common employee questions.' },
+    { id: 'termination', label: '🚪 Termination', prompt: 'How do I handle an involuntary termination conversation professionally? What are the dos and donts?' },
+    { id: 'documentation', label: '📝 Documentation', prompt: 'What should I document after employee conversations? Give me best practices and a template.' },
+    { id: 'hr-escalation', label: '🤝 HR Help?', prompt: 'Help me understand when I should handle something myself vs involve HR. Give me clear guidelines.' },
+    { id: 'script', label: '🎯 Give Script', prompt: 'I need to deliver difficult feedback to an employee about their attitude affecting the team. Give me a word-for-word script using the 4 Cs coaching model.' },
+];
+
+function LeaderNavigator() {
+    const [messages, setMessages] = React.useState([]);
+    const [input, setInput] = React.useState('');
+    const [isLoading, setIsLoading] = React.useState(false);
+    const [showWelcome, setShowWelcome] = React.useState(true);
+    const [error, setError] = React.useState(null);
+    const messagesEndRef = React.useRef(null);
+
+    React.useEffect(() => {
+        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }, [messages]);
+
+    const sendMessage = async (messageText) => {
+        if (!messageText.trim() || isLoading) return;
+
+        setShowWelcome(false);
+        setError(null);
+        const userMessage = { role: 'user', content: messageText };
+        const newMessages = [...messages, userMessage];
+        setMessages(newMessages);
+        setInput('');
+        setIsLoading(true);
+
+        try {
+            const response = await fetch('/api/chat', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ messages: newMessages })
+            });
+
+            const data = await response.json();
+
+            if (data.error) {
+                setError(data.error);
+                setMessages(prev => [...prev, { 
+                    role: 'assistant', 
+                    content: `I encountered an error: ${data.error}. Please try again or contact support.` 
+                }]);
+            } else if (data.content?.[0]) {
+                setMessages(prev => [...prev, { role: 'assistant', content: data.content[0].text }]);
+            }
+        } catch (err) {
+            console.error('Error:', err);
+            setError('Connection error');
+            setMessages(prev => [...prev, { 
+                role: 'assistant', 
+                content: 'I had trouble connecting. Please check your connection and try again.' 
+            }]);
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    const formatResponse = (text) => {
+        return text.split('\n').map((line, i) => {
+            if (line.startsWith('## ')) return <h3 key={i}>{line.slice(3)}</h3>;
+            if (line.startsWith('### ')) return <h4 key={i}>{line.slice(4)}</h4>;
+            if (line.startsWith('**') && line.endsWith('**')) return <p key={i} className="font-semibold mt-3 mb-1">{line.slice(2, -2)}</p>;
+            if (line.match(/^[-•]\s/)) return <li key={i}>{line.slice(2)}</li>;
+            if (line.match(/^\d+\.\s/)) return <li key={i}>{line}</li>;
+            if (line.startsWith('"') || line.startsWith('>')) {
+                const content = line.startsWith('>') ? line.slice(1).trim() : line;
+                return <blockquote key={i}>{content}</blockquote>;
+            }
+            if (line.trim() === '') return <div key={i} className="h-2" />;
+
+            // Handle inline bold
+            const parts = line.split(/(\*\*[^*]+\*\*)/g);
+            return <p key={i} className="mb-1">{parts.map((part, j) =>
+                part.startsWith('**') && part.endsWith('**')
+                    ? <strong key={j}>{part.slice(2, -2)}</strong>
+                    : part
+            )}</p>;
+        });
+    };
+
+    const clearChat = () => {
+        setMessages([]);
+        setShowWelcome(true);
+        setError(null);
+    };
+
+    return (
+        <div className="flex flex-col h-screen">
+            {/* Header */}
+            <header className="bg-gradient-to-r from-sky-700 via-sky-600 to-blue-600 text-white px-4 py-4 shadow-lg">
+                <div className="max-w-4xl mx-auto flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                        <div className="w-12 h-12 bg-white rounded-xl flex items-center justify-center shadow-lg">
+                            <span className="text-2xl">🏥</span>
+                        </div>
+                        <div>
+                            <h1 className="text-xl font-bold tracking-tight">Denver Health Leader Navigator</h1>
+                            <p className="text-sky-100 text-sm">AI-Powered Employee Relations Guidance</p>
+                        </div>
+                    </div>
+                    <div className="flex items-center gap-3">
+                        {!showWelcome && (
+                            <button 
+                                onClick={clearChat}
+                                className="text-xs px-3 py-1.5 bg-sky-800/50 hover:bg-sky-800 rounded-lg transition-colors"
+                            >
+                                New Chat
+                            </button>
+                        )}
+                        <div className="text-xs text-sky-200 bg-sky-800/30 px-2 py-1 rounded">v1.0</div>
+                    </div>
+                </div>
+            </header>
+
+            {/* Main */}
+            <main className="flex-1 overflow-hidden flex flex-col">
+                <div className="flex-1 overflow-y-auto p-4">
+                    {showWelcome ? (
+                        <div className="max-w-2xl mx-auto">
+                            {/* Welcome */}
+                            <div className="bg-white rounded-xl shadow-sm border p-6 mb-5">
+                                <h2 className="text-2xl font-bold text-gray-800 mb-3">Welcome, Leader! 👋</h2>
+                                <p className="text-gray-600 mb-4">
+                                    I'm here to help you navigate employee relations with confidence. Ask me about coaching conversations, performance management, documentation, or any HR situation you're facing.
+                                </p>
+                                <div className="bg-gradient-to-r from-sky-50 to-blue-50 rounded-lg p-4 border border-sky-100">
+                                    <h3 className="font-semibold text-sky-800 mb-2">💡 Leadership Norms - Your Foundation</h3>
+                                    <div className="grid grid-cols-2 gap-2 text-sm text-sky-700">
+                                        <div className="bg-white/60 rounded p-2"><strong>Alignment</strong> - Commit to strategic action</div>
+                                        <div className="bg-white/60 rounded p-2"><strong>Accountability</strong> - Own your decisions</div>
+                                        <div className="bg-white/60 rounded p-2"><strong>Team</strong> - Succeed together</div>
+                                        <div className="bg-white/60 rounded p-2"><strong>Respect</strong> - Value all perspectives</div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Quick Topics */}
+                            <div className="mb-5">
+                                <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Quick Topics - Click to Start</h3>
+                                <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                                    {QUICK_TOPICS.map(t => (
+                                        <button key={t.id} onClick={() => sendMessage(t.prompt)}
+                                            className="text-left p-3 bg-white rounded-lg border-2 border-gray-100 hover:border-sky-300 hover:bg-sky-50 hover:shadow-md transition-all text-sm font-medium">
+                                            {t.label}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            {/* Examples */}
+                            <div className="bg-gray-100 rounded-xl p-4">
+                                <h3 className="font-semibold text-gray-700 mb-3">💭 Or try asking:</h3>
+                                <div className="space-y-2">
+                                    <p className="cursor-pointer hover:text-sky-600 text-gray-600 text-sm bg-white rounded-lg p-2 hover:shadow transition-all" onClick={() => sendMessage("An employee has been late 4 times this month. What should I do?")}>
+                                        → "An employee has been late 4 times this month. What should I do?"
+                                    </p>
+                                    <p className="cursor-pointer hover:text-sky-600 text-gray-600 text-sm bg-white rounded-lg p-2 hover:shadow transition-all" onClick={() => sendMessage("Give me a script for delivering a Reminder 1 ABP for attendance issues")}>
+                                        → "Give me a script for delivering a Reminder 1 ABP for attendance issues"
+                                    </p>
+                                    <p className="cursor-pointer hover:text-sky-600 text-gray-600 text-sm bg-white rounded-lg p-2 hover:shadow transition-all" onClick={() => sendMessage("An employee complained to me about a coworker's behavior. What do I do?")}>
+                                        → "An employee complained to me about a coworker's behavior. What do I do?"
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                    ) : (
+                        <div className="max-w-3xl mx-auto">
+                            {messages.map((m, i) => (
+                                <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'} mb-4`}>
+                                    <div className={`max-w-2xl rounded-xl px-4 py-3 ${
+                                        m.role === 'user' 
+                                            ? 'bg-gradient-to-r from-sky-600 to-blue-600 text-white shadow-md' 
+                                            : 'bg-white border shadow-sm'
+                                    }`}>
+                                        {m.role === 'user' ? (
+                                            <p className="whitespace-pre-wrap">{m.content}</p>
+                                        ) : (
+                                            <div className="prose text-gray-800">{formatResponse(m.content)}</div>
+                                        )}
+                                    </div>
+                                </div>
+                            ))}
+                            {isLoading && (
+                                <div className="flex justify-start mb-4">
+                                    <div className="bg-white border rounded-xl px-4 py-3 shadow-sm">
+                                        <div className="flex gap-1.5">
+                                            <div className="w-2 h-2 bg-sky-500 rounded-full animate-bounce-dot" />
+                                            <div className="w-2 h-2 bg-sky-500 rounded-full animate-bounce-dot" style={{animationDelay: '0.15s'}} />
+                                            <div className="w-2 h-2 bg-sky-500 rounded-full animate-bounce-dot" style={{animationDelay: '0.3s'}} />
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+                            <div ref={messagesEndRef} />
+                        </div>
+                    )}
+                </div>
+
+                {/* Quick bar in conversation */}
+                {!showWelcome && (
+                    <div className="border-t bg-white px-4 py-2">
+                        <div className="flex gap-2 overflow-x-auto max-w-3xl mx-auto pb-1">
+                            {QUICK_TOPICS.map(t => (
+                                <button key={t.id} onClick={() => sendMessage(t.prompt)} disabled={isLoading}
+                                    className="whitespace-nowrap text-xs px-3 py-1.5 bg-gray-100 hover:bg-sky-100 hover:text-sky-700 rounded-full transition-colors disabled:opacity-50 font-medium">
+                                    {t.label}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                )}
+
+                {/* Input */}
+                <div className="border-t bg-white p-4">
+                    <div className="max-w-3xl mx-auto">
+                        <div className="flex gap-3">
+                            <input
+                                type="text"
+                                value={input}
+                                onChange={(e) => setInput(e.target.value)}
+                                onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && !isLoading && sendMessage(input)}
+                                placeholder="Describe your situation or ask a question..."
+                                disabled={isLoading}
+                                className="flex-1 px-4 py-3 border-2 border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent disabled:bg-gray-100 text-sm"
+                            />
+                            <button
+                                onClick={() => sendMessage(input)}
+                                disabled={isLoading || !input.trim()}
+                                className="px-6 py-3 bg-gradient-to-r from-sky-600 to-blue-600 text-white rounded-xl font-semibold hover:from-sky-700 hover:to-blue-700 disabled:from-gray-300 disabled:to-gray-300 transition-all shadow-md disabled:shadow-none"
+                            >
+                                {isLoading ? '...' : 'Send'}
+                            </button>
+                        </div>
+                        <p className="text-xs text-gray-400 mt-2 text-center">
+                            ✓ Grounded in Denver Health policies &nbsp;•&nbsp; Always consult HR/ER for complex situations
+                        </p>
+                    </div>
+                </div>
+            </main>
+
+            {/* Footer */}
+            <footer className="bg-gradient-to-r from-gray-100 to-gray-50 border-t px-4 py-2">
+                <div className="max-w-4xl mx-auto flex justify-between items-center text-xs text-gray-500">
+                    <span className="font-medium">Denver Health & Hospital Authority</span>
+                    <span>University of Denver MBA Social Good Challenge 2026</span>
+                    <span className="text-gray-400">Powered by Google Gemini</span>
+                </div>
+            </footer>
+        </div>
+    );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<LeaderNavigator />);
+    </script>
+</body>
+</html>
